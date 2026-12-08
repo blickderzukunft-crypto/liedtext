@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Liedtext Live</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Liedtext">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" id="icon" href="">
+<style>
+:root{--bg:#000;--fg:#fff;--dim:#ffffff55;--acc:#1ed760;--card:#1c1c1e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,system-ui,sans-serif}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{padding:12px 16px 8px;display:flex;gap:8px}
+input{flex:1;font-size:17px;padding:12px 14px;border-radius:12px;border:0;background:var(--card);color:var(--fg);outline:none}
+button{font:inherit;border:0;border-radius:12px;background:var(--card);color:var(--fg);padding:12px 14px}
+button.acc{background:var(--acc);color:#000;font-weight:700}
+#results{overflow:auto;flex:1;padding:0 16px}
+.res{padding:12px 4px;border-bottom:1px solid #ffffff18}
+.res b{display:block}.res small{color:var(--dim)}
+#view{display:none;flex:1;flex-direction:column;min-height:0}
+#title{padding:4px 16px;color:var(--dim);font-size:14px;text-align:center}
+#lyrics{flex:1;overflow:auto;padding:30vh 20px;scroll-behavior:smooth;text-align:left}
+.l{font-size:30px;line-height:1.25;font-weight:800;margin:14px 0;color:var(--dim);transition:color .25s,transform .25s;transform-origin:left;cursor:pointer}
+.l.on{color:var(--fg);transform:scale(1.04)}
+.plain{font-size:20px;font-weight:600;color:var(--fg);white-space:pre-wrap}
+#bar{display:flex;gap:8px;padding:10px 16px;align-items:center}
+#bar button{flex:1}
+#off{min-width:64px;text-align:center;color:var(--dim);font-size:13px;flex:none}
+#msg{padding:20px;color:var(--dim);text-align:center}
+h3{margin:8px 16px;color:var(--dim);font-size:13px;font-weight:600;text-transform:uppercase}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header id="head">
+  <input id="q" type="search" placeholder="Titel + Interpret" enterkeyhint="search" autocomplete="off">
+  <button class="acc" id="go">Suche</button>
+</header>
+<div id="results"></div>
+
+<div id="view">
+  <div id="title"></div>
+  <div id="lyrics"></div>
+  <div id="bar">
+    <button id="back">‹</button>
+    <button id="m">−0.5s</button>
+    <button class="acc" id="play">▶ Start</button>
+    <button id="p">+0.5s</button>
+    <span id="off">0.0s</span>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const API='https://lrclib.net/api/search?q=';
+let lines=[],plain='',pos=0,startedAt=0,running=false,raf=0,cur=-1,offset=0,wake=null;
+
+// Icon (iOS Home-Bildschirm) zur Laufzeit erzeugen
+(function(){const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');
+x.fillStyle='#000';x.fillRect(0,0,180,180);x.fillStyle='#1ed760';x.font='bold 110px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('♪',90,98);
+$('icon').href=c.toDataURL('image/png')})();
+
+function hist(){try{return JSON.parse(localStorage.getItem('h')||'[]')}catch(e){return[]}}
+function saveHist(t){try{const h=hist().filter(a=>a.id!==t.id);h.unshift({id:t.id,trackName:t.trackName,artistName:t.artistName,duration:t.duration,syncedLyrics:t.syncedLyrics,plainLyrics:t.plainLyrics});localStorage.setItem('h',JSON.stringify(h.slice(0,15)))}catch(e){}}
+function showHist(){const h=hist();const r=$('results');r.innerHTML='';if(!h.length){r.innerHTML='<div id="msg">Song im Spotify oder Amazon Music starten, hier suchen, dann „Start“ drücken, sobald der Song beginnt.</div>';return}
+ r.insertAdjacentHTML('beforeend','<h3>Zuletzt</h3>');h.forEach(t=>row(t,r))}
+function row(t,r){const d=document.createElement('div');d.className='res';d.innerHTML=`<b></b><small></small>`;d.children[0].textContent=t.trackName;d.children[1].textContent=t.artistName+(t.syncedLyrics?' · synchron':' · nur Text');d.onclick=()=>open(t);r.appendChild(d)}
+
+async function search(){const q=$('q').value.trim();if(!q)return;const r=$('results');r.innerHTML='<div id="msg">Suche …</div>';
+ try{const res=await fetch(API+encodeURIComponent(q));const data=await res.json();
+  const ok=data.filter(t=>t.syncedLyrics||t.plainLyrics);r.innerHTML='';
+  if(!ok.length){r.innerHTML='<div id="msg">Nichts gefunden. Versuch „Titel Interpret“ anders zu schreiben.</div>';return}
+  ok.sort((a,b)=>!!b.syncedLyrics-!!a.syncedLyrics);ok.slice(0,25).forEach(t=>row(t,r));
+ }catch(e){r.innerHTML='<div id="msg">Netzwerkfehler. Internet prüfen.</div>'}}
+
+function parseLRC(s){const out=[];s.split('\n').forEach(l=>{const m=[...l.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];const text=l.replace(/\[[^\]]*\]/g,'').trim();m.forEach(a=>out.push({t:+a[1]*60+ +a[2],s:text}))});return out.sort((a,b)=>a.t-b.t)}
+
+function open(t){saveHist(t);stop();pos=0;offset=0;cur=-1;$('off').textContent='0.0s';
+ $('head').style.display='none';$('results').style.display='none';$('view').style.display='flex';
+ $('title').textContent=t.trackName+' – '+t.artistName;const L=$('lyrics');L.innerHTML='';L.scrollTop=0;
+ lines=t.syncedLyrics?parseLRC(t.syncedLyrics):[];plain=t.plainLyrics||'';
+ if(lines.length){lines.forEach((l,i)=>{const d=document.createElement('div');d.className='l';d.textContent=l.s||'♪';d.onclick=()=>{pos=l.t-offset;if(running)startedAt=performance.now()-pos*1000;tick(true)};d.id='l'+i;L.appendChild(d)});$('play').disabled=false}
+ else{L.innerHTML='<div class="plain"></div>';L.firstChild.textContent=plain;L.style.padding='20px';$('play').disabled=true}}
+
+function now(){return running?(performance.now()-startedAt)/1000:pos}
+function tick(force){const t=now()+offset;let i=-1;for(let k=0;k<lines.length;k++){if(lines[k].t<=t)i=k;else break}
+ if(i!==cur||force){const o=document.querySelector('.l.on');if(o)o.classList.remove('on');cur=i;const e=$('l'+i);if(e){e.classList.add('on');e.scrollIntoView({block:'center'})}}}
+function loop(){tick();raf=requestAnimationFrame(loop)}
+async function start(){running=true;startedAt=performance.now()-pos*1000;$('play').textContent='❚❚ Pause';cancelAnimationFrame(raf);loop();try{wake=await navigator.wakeLock.request('screen')}catch(e){}}
+function stop(){if(running)pos=now();running=false;cancelAnimationFrame(raf);$('play').textContent='▶ Start';try{wake&&wake.release()}catch(e){}}
+$('play').onclick=()=>running?stop():start();
+$('m').onclick=()=>{offset-=.5;$('off').textContent=offset.toFixed(1)+'s';tick(true)};
+$('p').onclick=()=>{offset+=.5;$('off').textContent=offset.toFixed(1)+'s';tick(true)};
+$('back').onclick=()=>{stop();$('view').style.display='none';$('head').style.display='flex';$('results').style.display='block'};
+$('go').onclick=search;$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.target.blur();search()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running){try{navigator.wakeLock.request('screen').then(w=>wake=w)}catch(e){}}});
+showHist();
+</script>
+</body>
+</html>
