@@ -71,11 +71,13 @@ function showHist(){const h=hist();const r=$('results');r.innerHTML='';if(!h.len
  r.insertAdjacentHTML('beforeend','<h3>Zuletzt</h3>');h.forEach(t=>row(t,r))}
 function row(t,r){const d=document.createElement('div');d.className='res';d.innerHTML=`<b></b><small></small>`;d.children[0].textContent=t.trackName;d.children[1].textContent=t.artistName+(t.syncedLyrics?' · synchron':' · nur Text');d.onclick=()=>open(t);r.appendChild(d)}
 
-async function search(){const q=$('q').value.trim();if(!q)return;const r=$('results');r.innerHTML='<div id="msg">Suche …</div>';
+async function search(auto){const q=$('q').value.trim();if(!q)return;const r=$('results');r.innerHTML='<div id="msg">Suche …</div>';
  try{const res=await fetch(API+encodeURIComponent(q));const data=await res.json();
   const ok=data.filter(t=>t.syncedLyrics||t.plainLyrics);r.innerHTML='';
   if(!ok.length){r.innerHTML='<div id="msg">Nichts gefunden. Versuch „Titel Interpret“ anders zu schreiben.</div>';return}
-  ok.sort((a,b)=>!!b.syncedLyrics-!!a.syncedLyrics);ok.slice(0,25).forEach(t=>row(t,r));
+  ok.sort((a,b)=>!!b.syncedLyrics-!!a.syncedLyrics);
+  if(auto===true){open(ok[0]);return}
+  ok.slice(0,25).forEach(t=>row(t,r));
  }catch(e){r.innerHTML='<div id="msg">Netzwerkfehler. Internet prüfen.</div>'}}
 
 function parseLRC(s){const out=[];s.split('\n').forEach(l=>{const m=[...l.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];const text=l.replace(/\[[^\]]*\]/g,'').trim();m.forEach(a=>out.push({t:+a[1]*60+ +a[2],s:text}))});return out.sort((a,b)=>a.t-b.t)}
@@ -84,7 +86,7 @@ function open(t){saveHist(t);stop();pos=0;offset=0;cur=-1;$('off').textContent='
  $('head').style.display='none';$('results').style.display='none';$('view').style.display='flex';
  $('title').textContent=t.trackName+' – '+t.artistName;const L=$('lyrics');L.innerHTML='';L.scrollTop=0;
  lines=t.syncedLyrics?parseLRC(t.syncedLyrics):[];plain=t.plainLyrics||'';
- if(lines.length){lines.forEach((l,i)=>{const d=document.createElement('div');d.className='l';d.textContent=l.s||'♪';d.onclick=()=>{pos=l.t-offset;if(running)startedAt=performance.now()-pos*1000;tick(true)};d.id='l'+i;L.appendChild(d)});$('play').disabled=false}
+ if(lines.length){lines.forEach((l,i)=>{const d=document.createElement('div');d.className='l';d.textContent=l.s||'♪';d.onclick=()=>{pos=l.t-offset;if(running){startedAt=performance.now()-pos*1000;tick(true)}else start()};d.id='l'+i;L.appendChild(d)});$('play').disabled=false}
  else{L.innerHTML='<div class="plain"></div>';L.firstChild.textContent=plain;L.style.padding='20px';$('play').disabled=true}}
 
 function now(){return running?(performance.now()-startedAt)/1000:pos}
@@ -97,9 +99,11 @@ $('play').onclick=()=>running?stop():start();
 $('m').onclick=()=>{offset-=.5;$('off').textContent=offset.toFixed(1)+'s';tick(true)};
 $('p').onclick=()=>{offset+=.5;$('off').textContent=offset.toFixed(1)+'s';tick(true)};
 $('back').onclick=()=>{stop();$('view').style.display='none';$('head').style.display='flex';$('results').style.display='block'};
-$('go').onclick=search;$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.target.blur();search()}});
+$('go').onclick=()=>search();$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.target.blur();search()}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running){try{navigator.wakeLock.request('screen').then(w=>wake=w)}catch(e){}}});
 showHist();
+// Aufruf per Kurzbefehl: ?q=Titel%20Interpret -> erster Treffer wird direkt geöffnet
+(function(){try{const q=new URLSearchParams(location.search).get('q');if(q){$('q').value=q;search(true)}}catch(e){}})();
 </script>
 </body>
 </html>
